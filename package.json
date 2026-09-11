@@ -11,5 +11,8 @@
     "url": "git+https://github.com/kevintimachy/fragments.git"
   },
   "author": "KEVIN TIMACHY",
-  "license": "UNLICENSED"
+  "license": "UNLICENSED",
+  "devDependencies": {
+    "prettier": "3.9.6"
+  }
 }
