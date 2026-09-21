@@ -64,7 +64,5 @@ For normal debugging, use VS Code to run it: open **Run and Debug**, select **De
 Once the server is running, verify it with:
 
 ```sh
-curl -i http://localhost:8080/health
+curl -i http://localhost:8080/
 ```
-
-The endpoint returns HTTP `200` and a JSON response describing the service. Requesting `http://localhost:8080/` instead returns `404`, because the health-check endpoint is `/health`.
