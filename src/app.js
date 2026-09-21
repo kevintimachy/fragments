@@ -24,22 +24,8 @@ app.use(helmet());
 // Use cors to allow cross-origin requests from any origin
 app.use(cors());
 
-//Define a simple health check route. If the server is running, this route will return a 200 OK response with a JSON body containing the author and version of the application.
-app.get('/', (req, res) => {
-  // Clients shouldn't cache this response (always request it fresh)
-  // See: https://developer.mozilla.org/en-US/docs/Web/HTTP/Caching#controlling_caching
-  res.setHeader('Cache-Control', 'no-cache');
-
-  // Send a 200 'OK' response with info about our repo
-  res.status(200).json({
-    status: 'ok',
-    description: 'fragments service running',
-    author,
-    githubUrl: 'https://github.com/kevintimachy/fragments',
-    version,
-    timestamp: new Date().toISOString(),
-  });
-});
+// Helath check route to verify that the server is running and healthy.  This is useful for monitoring and alerting.
+app.use('/', require('./routes'));
 
 // Add 404 middleware to handle any requests for resources that can't be found.
 app.use((req, res) => {
