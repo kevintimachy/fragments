@@ -24,8 +24,7 @@ router.get('/', (req, res) => {
     status: 'ok',
     description: 'fragments service running',
     author,
-    // TODO: change this to use your GitHub username!
-    githubUrl: 'https://github.com/REPLACE_WITH_YOUR_GITHUB_USERNAME/fragments',
+    githubUrl: 'https://github.com/kevintimachy/fragments',
     version,
     timestamp: new Date().toISOString(),
   });
