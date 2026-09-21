@@ -1,6 +1,8 @@
 // src/routes/index.js
 
 const express = require('express');
+// Our authentication middleware
+const { authenticate } = require('../auth');
 
 // version and author from package.json
 const { version, author } = require('../../package.json');
@@ -11,7 +13,7 @@ const router = express.Router();
 /**
  * Expose all of our API routes on /v1/* to include an API version.
  */
-router.use(`/v1`, require('./api'));
+router.use(`/v1`, authenticate(), require('./api'));
 
 /**
  * Health check route to verify that the server is running and healthy.  This is useful for monitoring and alerting.

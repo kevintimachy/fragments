@@ -3,9 +3,10 @@
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
+const compression = require('compression');
+const passport = require('passport');
+const authenticate = require('./auth');
 
-// author and version from package.json file
-const { author, version } = require('../package.json');
 
 const logger = require('./logger');
 const pino = require('pino-http')({
@@ -24,7 +25,15 @@ app.use(helmet());
 // Use cors to allow cross-origin requests from any origin
 app.use(cors());
 
-// Helath check route to verify that the server is running and healthy.  This is useful for monitoring and alerting.
+// Use gzip/deflate compression middleware
+app.use(compression());
+
+// Set up our passport authentication middleware
+passport.use(authenticate.strategy());
+app.use(passport.initialize());
+
+
+//Define our routes for the API, which will be mounted at the `/v1` path prefix
 app.use('/', require('./routes'));
 
 // Add 404 middleware to handle any requests for resources that can't be found.
