@@ -25,7 +25,7 @@ app.use(helmet());
 app.use(cors());
 
 //Define a simple health check route. If the server is running, this route will return a 200 OK response with a JSON body containing the author and version of the application.
-app.get('/health', (req, res) => {
+app.get('/', (req, res) => {
   // Clients shouldn't cache this response (always request it fresh)
   // See: https://developer.mozilla.org/en-US/docs/Web/HTTP/Caching#controlling_caching
   res.setHeader('Cache-Control', 'no-cache');
