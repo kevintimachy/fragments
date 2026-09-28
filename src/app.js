@@ -5,7 +5,7 @@ const cors = require('cors');
 const helmet = require('helmet');
 const compression = require('compression');
 const passport = require('passport');
-const authenticate = require('./auth');
+const authenticate = require('./auth/index.js');
 
 
 const logger = require('./logger');
