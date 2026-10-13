@@ -30,6 +30,7 @@
   "dependencies": {
     "aws-jwt-verify": "^5.2.1",
     "compression": "^1.8.2",
+    "content-type": "^1.0.5",
     "cors": "^2.8.6",
     "dotenv": "^18.0.2",
     "express": "^5.2.1",

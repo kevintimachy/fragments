@@ -23,6 +23,22 @@ FRAGMENTS_LOG_LEVEL=debug
 
 This file is development-specific and is loaded only by `npm run dev` and `npm run debug`.
 
+### Public API URL
+
+Set `API_URL` to the public base URL for the deployed service. `POST /v1/fragments`
+uses it to create the absolute `Location` header for a newly created fragment:
+
+```env
+# Local development
+API_URL=http://localhost:8080
+
+# Example AWS deployment
+# API_URL=https://your-api-id.execute-api.us-east-2.amazonaws.com
+```
+
+If `API_URL` is not set, the API builds the URL from the incoming request's `Host`
+header, which keeps local and proxied requests working without extra configuration.
+
 ## Scripts
 
 ### Lint the source code
