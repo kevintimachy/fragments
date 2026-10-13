@@ -1,0 +1,41 @@
+const request = require('supertest');
+const app = require('../../src/app');
+const { Fragment } = require('../../src/model/fragment');
+const hash = require('../../src/hash');
+
+const credentials = ['test-user1@fragments-testing.com', 'test-password1'];
+
+describe('GET /v1/fragments/:id', () => {
+  test('unauthenticated requests are denied', () =>
+    request(app).get('/v1/fragments/a-fragment').expect(401));
+
+  test('returns an authenticated user\'s plain-text fragment', async () => {
+    const data = Buffer.from('hello fragment');
+    const fragment = new Fragment({
+      ownerId: hash(credentials[0]),
+      type: 'text/plain; charset=utf-8',
+    });
+    await fragment.setData(data);
+
+    const res = await request(app)
+      .get(`/v1/fragments/${fragment.id}`)
+      .auth(...credentials)
+      .expect(200)
+      .expect('Content-Type', /text\/plain/);
+
+    expect(res.text).toBe(data.toString());
+  });
+
+  test('does not expose another user\'s fragment', async () => {
+    const fragment = new Fragment({
+      ownerId: hash('test-user2@fragments-testing.com'),
+      type: 'text/plain',
+    });
+    await fragment.setData(Buffer.from('private'));
+
+    await request(app).get(`/v1/fragments/${fragment.id}`).auth(...credentials).expect(404);
+  });
+
+  test('returns 404 for a missing fragment', () =>
+    request(app).get('/v1/fragments/missing').auth(...credentials).expect(404));
+});
