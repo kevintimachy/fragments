@@ -3,7 +3,6 @@
 const request = require('supertest');
 const app = require('../../src/app');
 
-
 describe('404 handler', () => {
   test('should return 404 for an unknown route', async () => {
     const res = await request(app).get('/does-not-exist');
@@ -11,8 +10,10 @@ describe('404 handler', () => {
     expect(res.statusCode).toBe(404);
     expect(res.body).toEqual({
       status: 'error',
-      code: 404,
-      message: 'Resource not found',
+      error: {
+        code: 404,
+        message: 'Resource not found',
+      },
     });
   });
 });

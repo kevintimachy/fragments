@@ -32,13 +32,45 @@ describe('POST /v1/fragments', () => {
     expect(res.headers.location).toBe(`http://fragments.test/v1/fragments/${fragment.id}`);
   });
 
-  test('rejects unsupported content types', () =>
-    request(app)
+  test('rejects unsupported content types', async () => {
+    const res = await request(app)
       .post('/v1/fragments')
-      .set('Content-Type', 'application/json')
+      .set('Content-Type', 'application/msword')
       .auth(...credentials)
       .send('{}')
-      .expect(415));
+      .expect(415);
+    expect(res.body).toEqual({
+      status: 'error',
+      error: { code: 415, message: 'Unsupported Media Type' },
+    });
+  });
+
+  test('created fragments can be retrieved from the Location URL', async () => {
+    const res = await request(app)
+      .post('/v1/fragments')
+      .set('Content-Type', 'text/plain')
+      .auth(...credentials)
+      .send('round trip')
+      .expect(201);
+
+    const { pathname } = new URL(res.headers.location);
+    const get = await request(app)
+      .get(pathname)
+      .auth(...credentials)
+      .expect(200);
+    expect(get.text).toBe('round trip');
+  });
+
+  test('exposes the Location header to cross-origin clients', async () => {
+    const res = await request(app)
+      .post('/v1/fragments')
+      .set('Origin', 'http://localhost:1234')
+      .set('Content-Type', 'text/plain')
+      .auth(...credentials)
+      .send('cors')
+      .expect(201);
+    expect(res.headers['access-control-expose-headers']).toMatch(/Location/);
+  });
 
   test('rejects malformed content types', () =>
     request(app)
@@ -60,7 +92,9 @@ describe('POST /v1/fragments', () => {
         .send('hello')
         .expect(201);
 
-      expect(res.headers.location).toBe(`https://api.example.com/v1/fragments/${res.body.fragment.id}`);
+      expect(res.headers.location).toBe(
+        `https://api.example.com/v1/fragments/${res.body.fragment.id}`
+      );
     } finally {
       if (originalApiUrl === undefined) {
         delete process.env.API_URL;
@@ -71,7 +105,9 @@ describe('POST /v1/fragments', () => {
   });
 
   test('returns a server error when fragment storage fails', async () => {
-    const setData = jest.spyOn(Fragment.prototype, 'setData').mockRejectedValue(new Error('storage unavailable'));
+    const setData = jest
+      .spyOn(Fragment.prototype, 'setData')
+      .mockRejectedValue(new Error('storage unavailable'));
 
     try {
       await request(app)
