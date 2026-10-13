@@ -1,4 +1,4 @@
-/* eslint-disable no-undef */
+
 // jest.config.js
 
 // Get the full path to our env.jest file
@@ -25,4 +25,9 @@ module.exports = {
       lines: 80,
     },
   },
+  coverageReporters: [
+    ['text', { maxCols: 0 }],
+    'text-summary',
+    'lcov',
+  ],
 };
