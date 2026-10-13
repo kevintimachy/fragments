@@ -8,6 +8,9 @@ const logger = require('../../logger');
 module.exports = async (req, res, next) => {
   let fragment;
 
+  // The representation can depend on the Accept header, so caches must account for it
+  res.vary('Accept');
+
   try {
     logger.debug({ ownerId: req.user, id: req.params.id }, 'Getting fragment');
     fragment = await Fragment.byId(req.user, req.params.id);

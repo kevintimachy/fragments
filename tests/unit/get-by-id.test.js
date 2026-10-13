@@ -9,7 +9,7 @@ describe('GET /v1/fragments/:id', () => {
   test('unauthenticated requests are denied', () =>
     request(app).get('/v1/fragments/a-fragment').expect(401));
 
-  test('returns an authenticated user\'s plain-text fragment', async () => {
+  test("returns an authenticated user's plain-text fragment", async () => {
     const data = Buffer.from('hello fragment');
     const fragment = new Fragment({
       ownerId: hash(credentials[0]),
@@ -21,31 +21,49 @@ describe('GET /v1/fragments/:id', () => {
       .get(`/v1/fragments/${fragment.id}`)
       .auth(...credentials)
       .expect(200)
-      .expect('Content-Type', /text\/plain/);
+      .expect('Content-Type', /text\/plain/)
+      .expect('Vary', /Accept/);
 
     expect(res.text).toBe(data.toString());
+    expect(res.headers['content-length']).toBe(String(data.length));
   });
 
-  test('does not expose another user\'s fragment', async () => {
+  test("does not expose another user's fragment", async () => {
     const fragment = new Fragment({
       ownerId: hash('test-user2@fragments-testing.com'),
       type: 'text/plain',
     });
     await fragment.setData(Buffer.from('private'));
 
-    await request(app).get(`/v1/fragments/${fragment.id}`).auth(...credentials).expect(404);
+    await request(app)
+      .get(`/v1/fragments/${fragment.id}`)
+      .auth(...credentials)
+      .expect(404);
   });
 
-  test('returns 404 for a missing fragment', () =>
-    request(app).get('/v1/fragments/missing').auth(...credentials).expect(404));
+  test('returns 404 with an error response for a missing fragment', async () => {
+    const res = await request(app)
+      .get('/v1/fragments/missing')
+      .auth(...credentials)
+      .expect(404);
+    expect(res.body).toEqual({
+      status: 'error',
+      error: { code: 404, message: 'Fragment not found' },
+    });
+  });
 
   test('returns a server error when fragment data cannot be read', async () => {
     const fragment = new Fragment({ ownerId: hash(credentials[0]), type: 'text/plain' });
     await fragment.setData(Buffer.from('stored metadata'));
-    const getData = jest.spyOn(Fragment.prototype, 'getData').mockRejectedValue(new Error('data unavailable'));
+    const getData = jest
+      .spyOn(Fragment.prototype, 'getData')
+      .mockRejectedValue(new Error('data unavailable'));
 
     try {
-      await request(app).get(`/v1/fragments/${fragment.id}`).auth(...credentials).expect(500);
+      await request(app)
+        .get(`/v1/fragments/${fragment.id}`)
+        .auth(...credentials)
+        .expect(500);
     } finally {
       getData.mockRestore();
     }

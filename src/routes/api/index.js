@@ -32,7 +32,7 @@ const rawBody = () =>
     },
   });
 
-// GET /v1/fragments
+// GET /v1/fragments (optionally ?expand=1)
 router.get('/fragments', require('./get'));
 // GET /v1/fragments/:id
 router.get('/fragments/:id', require('./get-by-id'));
