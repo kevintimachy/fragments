@@ -53,7 +53,7 @@ module.exports.strategy = () =>
       // Create a user, but only bother with their email
       done(null, user.email);
     } catch (err) {
-      logger.error({ err, token }, 'could not verify token');
+      logger.warn({ err }, 'could not verify token');
       done(null, false);
     }
   });
