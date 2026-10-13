@@ -1,6 +1,7 @@
 const request = require('supertest');
 const app = require('../../src/app');
 const hash = require('../../src/hash');
+const { Fragment } = require('../../src/model/fragment');
 
 const credentials = ['test-user1@fragments-testing.com', 'test-password1'];
 
@@ -39,6 +40,14 @@ describe('POST /v1/fragments', () => {
       .send('{}')
       .expect(415));
 
+  test('rejects malformed content types', () =>
+    request(app)
+      .post('/v1/fragments')
+      .set('Content-Type', 'not-a-media-type')
+      .auth(...credentials)
+      .send('hello')
+      .expect(415));
+
   test('uses API_URL for the Location header when configured', async () => {
     const originalApiUrl = process.env.API_URL;
     process.env.API_URL = 'https://api.example.com';
@@ -60,4 +69,27 @@ describe('POST /v1/fragments', () => {
       }
     }
   });
+
+  test('returns a server error when fragment storage fails', async () => {
+    const setData = jest.spyOn(Fragment.prototype, 'setData').mockRejectedValue(new Error('storage unavailable'));
+
+    try {
+      await request(app)
+        .post('/v1/fragments')
+        .set('Content-Type', 'text/plain')
+        .auth(...credentials)
+        .send('hello')
+        .expect(500);
+    } finally {
+      setData.mockRestore();
+    }
+  });
+
+  test('returns a client error when the raw body exceeds the size limit', () =>
+    request(app)
+      .post('/v1/fragments')
+      .set('Content-Type', 'text/plain')
+      .auth(...credentials)
+      .send(Buffer.alloc(5 * 1024 * 1024 + 1))
+      .expect(413));
 });

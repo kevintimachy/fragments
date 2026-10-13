@@ -37,4 +37,15 @@ describe('GET /v1/fragments', () => {
     expect(res.body.fragments).toContain(fragment.id);
     expect(res.body.fragments).not.toContain(other.id);
   });
+
+  test('returns a server error when fragments cannot be listed', async () => {
+    const error = new Error('database unavailable');
+    const byUser = jest.spyOn(Fragment, 'byUser').mockRejectedValue(error);
+
+    try {
+      await request(app).get('/v1/fragments').auth(...credentials).expect(500);
+    } finally {
+      byUser.mockRestore();
+    }
+  });
 });

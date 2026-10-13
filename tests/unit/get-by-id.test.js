@@ -38,4 +38,16 @@ describe('GET /v1/fragments/:id', () => {
 
   test('returns 404 for a missing fragment', () =>
     request(app).get('/v1/fragments/missing').auth(...credentials).expect(404));
+
+  test('returns a server error when fragment data cannot be read', async () => {
+    const fragment = new Fragment({ ownerId: hash(credentials[0]), type: 'text/plain' });
+    await fragment.setData(Buffer.from('stored metadata'));
+    const getData = jest.spyOn(Fragment.prototype, 'getData').mockRejectedValue(new Error('data unavailable'));
+
+    try {
+      await request(app).get(`/v1/fragments/${fragment.id}`).auth(...credentials).expect(500);
+    } finally {
+      getData.mockRestore();
+    }
+  });
 });

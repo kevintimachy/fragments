@@ -128,6 +128,7 @@ describe('Fragment class', () => {
       expect(Fragment.isSupportedType('application/msword')).toBe(false);
       expect(Fragment.isSupportedType('audio/webm')).toBe(false);
       expect(Fragment.isSupportedType('video/ogg')).toBe(false);
+      expect(Fragment.isSupportedType('not-a-media-type')).toBe(false);
     });
   });
 
