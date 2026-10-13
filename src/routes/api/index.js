@@ -22,7 +22,9 @@ const rawBody = () =>
       // will be equal to an empty Object `{}` and `Buffer.isBuffer(req.body) === false`
       try {
         const { type } = contentType.parse(req);
-        return Fragment.isSupportedType(type);
+        const supported = Fragment.isSupportedType(type);
+        logger.debug({ contentType: type, supported }, 'Parsed request Content-Type');
+        return supported;
       } catch (err) {
         logger.warn({ err, contentType: req.headers['content-type'] }, 'Invalid Content-Type');
         return false;

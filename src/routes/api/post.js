@@ -10,6 +10,8 @@ module.exports = async (req, res, next) => {
   const header = req.headers['content-type'];
   let type;
 
+  logger.debug({ ownerId: req.user, contentType: header }, 'Creating fragment');
+
   try {
     ({ type } = contentType.parse(req));
   } catch (err) {
@@ -33,11 +35,17 @@ module.exports = async (req, res, next) => {
     const apiUrl = process.env.API_URL || `http://${req.headers.host}`;
     const location = new URL(`/v1/fragments/${fragment.id}`, apiUrl).toString();
 
+    logger.info(
+      { ownerId: req.user, id: fragment.id, type: fragment.type, size: fragment.size },
+      'Created fragment'
+    );
+
     return res
       .location(location)
       .status(201)
       .json(createSuccessResponse({ fragment }));
   } catch (err) {
+    logger.error({ err, ownerId: req.user, contentType: header }, 'Unable to create fragment');
     return next(err);
   }
 };

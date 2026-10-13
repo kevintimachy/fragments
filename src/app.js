@@ -38,6 +38,7 @@ app.use('/', require('./routes'));
 
 // Add 404 middleware to handle any requests for resources that can't be found.
 app.use((req, res) => {
+  logger.warn({ method: req.method, url: req.originalUrl }, 'Route not found');
   res.status(404).json({
     status: 'error',
     message: 'Resource not found',
