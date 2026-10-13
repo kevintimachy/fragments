@@ -1,8 +1,12 @@
 // tests/unit/get.test.js
 
 const request = require('supertest');
-
 const app = require('../../src/app');
+const { Fragment } = require('../../src/model/fragment');
+const hash = require('../../src/hash');
+
+const credentials = ['test-user1@fragments-testing.com', 'test-password1'];
+const ownerId = hash(credentials[0]);
 
 describe('GET /v1/fragments', () => {
   // If the request is missing the Authorization header, it should be forbidden
@@ -16,11 +20,21 @@ describe('GET /v1/fragments', () => {
   test('authenticated users get a fragments array', async () => {
     const res = await request(app)
       .get('/v1/fragments')
-      .auth('test-user1@fragments-testing.com', 'test-password1');
+      .auth(...credentials);
     expect(res.statusCode).toBe(200);
     expect(res.body.status).toBe('ok');
     expect(Array.isArray(res.body.fragments)).toBe(true);
   });
 
-  // TODO: we'll need to add tests to check the contents of the fragments array later
+  test('returns only the authenticated user\'s fragment IDs', async () => {
+    const fragment = new Fragment({ ownerId, type: 'text/plain' });
+    await fragment.setData(Buffer.from('owned by user one'));
+
+    const other = new Fragment({ ownerId: hash('test-user2@fragments-testing.com'), type: 'text/plain' });
+    await other.setData(Buffer.from('owned by user two'));
+
+    const res = await request(app).get('/v1/fragments').auth(...credentials).expect(200);
+    expect(res.body.fragments).toContain(fragment.id);
+    expect(res.body.fragments).not.toContain(other.id);
+  });
 });

@@ -1,15 +1,16 @@
 // src/routes/api/get.js
 
 const { createSuccessResponse } = require('../../response');
+const { Fragment } = require('../../model/fragment');
 
 /**
  * Get a list of fragments for the current user
  */
-module.exports = (req, res) => {
-  // TODO: this is just a placeholder. To get something working, return an empty array...
-  res.status(200).json(
-    createSuccessResponse({
-      fragments: [],
-    })
-  );
+module.exports = async (req, res, next) => {
+  try {
+    const fragments = await Fragment.byUser(req.user);
+    return res.status(200).json(createSuccessResponse({ fragments }));
+  } catch (err) {
+    return next(err);
+  }
 };
