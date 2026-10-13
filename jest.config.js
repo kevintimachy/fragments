@@ -1,4 +1,3 @@
-
 // jest.config.js
 
 // Get the full path to our env.jest file
@@ -18,16 +17,10 @@ module.exports = {
   verbose: true,
   testTimeout: 5000,
   // Fail if we don't meet 80% line coverage with our tests
-  // NOTE: you can comment this out until you get to 80%, but then
-  // leave it on, so you don't ever fall below that threshold.
   coverageThreshold: {
     global: {
       lines: 80,
     },
   },
-  coverageReporters: [
-    ['text', { maxCols: 0 }],
-    'text-summary',
-    'lcov',
-  ],
+  coverageReporters: [['text', { maxCols: 0 }], 'text-summary', 'lcov'],
 };

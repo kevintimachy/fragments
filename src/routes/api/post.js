@@ -40,10 +40,7 @@ module.exports = async (req, res, next) => {
       'Created fragment'
     );
 
-    return res
-      .location(location)
-      .status(201)
-      .json(createSuccessResponse({ fragment }));
+    return res.location(location).status(201).json(createSuccessResponse({ fragment }));
   } catch (err) {
     logger.error({ err, ownerId: req.user, contentType: header }, 'Unable to create fragment');
     return next(err);
