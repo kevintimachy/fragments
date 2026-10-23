@@ -36,6 +36,8 @@ const rawBody = () =>
 router.get('/fragments', require('./get'));
 // GET /v1/fragments/:id
 router.get('/fragments/:id', require('./get-by-id'));
+// GET /v1/fragments/:id/metadata
+router.get('/fragments/:id/metadata', require('./get-metadata'));
 // POST /v1/fragments
 router.post('/fragments', rawBody(), require('./post'));
 
