@@ -30,7 +30,7 @@ ENV NODE_ENV=production \
     PORT=8080
 
 # dumb-init runs as PID 1 so signals (e.g., SIGTERM from docker stop) are handled properly
-RUN apk add --no-cache dumb-init
+RUN apk add --no-cache dumb-init=~1.2.5
 
 WORKDIR /app
 
@@ -40,14 +40,15 @@ COPY --chown=node:node package.json ./
 COPY --chown=node:node ./src ./src
 COPY --chown=node:node ./tests/.htpasswd ./tests/.htpasswd
 
-# Don't run as root
-USER node
+# Don't run as root (uid/gid 1000 is the `node` user in the official image)
+USER 1000:1000
 
 EXPOSE 8080
 
-# Alpine has wget (via BusyBox) but not curl
+# Alpine has wget (via BusyBox) but not curl.
+# Exec form with `sh -c` so ${PORT} is still expanded at runtime.
 HEALTHCHECK --interval=30s --timeout=10s --start-period=10s --retries=3 \
-  CMD wget -qO- http://localhost:${PORT}/ || exit 1
+  CMD ["sh", "-c", "wget -qO- http://localhost:${PORT}/ || exit 1"]
 
 ENTRYPOINT ["dumb-init", "--"]
 CMD ["node", "src/index.js"]
