@@ -6,12 +6,12 @@ const wait = async (ms = 50) => new Promise((resolve) => setTimeout(resolve, ms)
 
 const validTypes = [
   `text/plain`,
-  /*
-   Currently, only text/plain is supported. Others will be added later.
-
   `text/markdown`,
   `text/html`,
   `application/json`,
+  /*
+   Images will be supported in Assignment 3.
+
   `image/png`,
   `image/jpeg`,
   `image/webp`,
@@ -121,6 +121,13 @@ describe('Fragment class', () => {
     test('common text types are supported, with and without charset', () => {
       expect(Fragment.isSupportedType('text/plain')).toBe(true);
       expect(Fragment.isSupportedType('text/plain; charset=utf-8')).toBe(true);
+      expect(Fragment.isSupportedType('text/markdown; charset=utf-8')).toBe(true);
+      expect(Fragment.isSupportedType('text/csv')).toBe(true);
+    });
+
+    test('application/json is supported', () => {
+      expect(Fragment.isSupportedType('application/json')).toBe(true);
+      expect(Fragment.isSupportedType('application/json; charset=utf-8')).toBe(true);
     });
 
     test('other types are not supported', () => {
@@ -168,6 +175,36 @@ describe('Fragment class', () => {
         size: 0,
       });
       expect(fragment.formats).toEqual(['text/plain']);
+    });
+
+    test('markdown fragments can also be converted to html', () => {
+      const fragment = new Fragment({ ownerId: '1234', type: 'text/markdown', size: 0 });
+      expect(fragment.formats).toEqual(['text/markdown', 'text/html']);
+    });
+
+    test('json fragments only support their own type', () => {
+      const fragment = new Fragment({ ownerId: '1234', type: 'application/json', size: 0 });
+      expect(fragment.formats).toEqual(['application/json']);
+    });
+  });
+
+  describe('convert()', () => {
+    test('returns the data unchanged when converting to its own type', () => {
+      const fragment = new Fragment({ ownerId: '1234', type: 'text/markdown', size: 0 });
+      const data = Buffer.from('# Hello');
+      expect(fragment.convert(data, 'text/markdown')).toBe(data);
+    });
+
+    test('converts markdown to html', () => {
+      const fragment = new Fragment({ ownerId: '1234', type: 'text/markdown', size: 0 });
+      const html = fragment.convert(Buffer.from('# Hello'), 'text/html');
+      expect(Buffer.isBuffer(html)).toBe(true);
+      expect(html.toString().trim()).toBe('<h1>Hello</h1>');
+    });
+
+    test('throws for unsupported conversions', () => {
+      const fragment = new Fragment({ ownerId: '1234', type: 'text/plain', size: 0 });
+      expect(() => fragment.convert(Buffer.from('hi'), 'text/html')).toThrow();
     });
   });
 

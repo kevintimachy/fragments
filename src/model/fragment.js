@@ -3,6 +3,8 @@
 const { randomUUID } = require('crypto');
 // Use https://www.npmjs.com/package/content-type to create/parse Content-Type headers
 const contentType = require('content-type');
+// Use https://www.npmjs.com/package/markdown-it to convert Markdown to HTML
+const markdownIt = require('markdown-it');
 
 // Functions for working with fragment metadata/data using our DB
 const {
@@ -14,7 +16,15 @@ const {
   deleteFragment,
 } = require('./data');
 
-const supportedTypes = ['text/plain'];
+const md = markdownIt();
+
+// Any text/* type is supported, plus JSON
+const isSupportedMimeType = (type) => type.startsWith('text/') || type === 'application/json';
+
+// Extra formats (beyond its own type) that a fragment type can be converted into
+const conversions = {
+  'text/markdown': ['text/html'],
+};
 
 class Fragment {
   constructor({ id, ownerId, created, updated, type, size = 0 }) {
@@ -142,7 +152,23 @@ class Fragment {
    * @returns {Array<string>} list of supported mime types
    */
   get formats() {
-    return [this.mimeType];
+    return [this.mimeType, ...(conversions[this.mimeType] || [])];
+  }
+
+  /**
+   * Converts this fragment's data into another one of its supported formats
+   * @param {Buffer} data the fragment's data
+   * @param {string} mimeType the format to convert to (e.g., 'text/html')
+   * @returns {Buffer} the converted data
+   */
+  convert(data, mimeType) {
+    if (mimeType === this.mimeType) {
+      return data;
+    }
+    if (this.mimeType === 'text/markdown' && mimeType === 'text/html') {
+      return Buffer.from(md.render(data.toString()));
+    }
+    throw new Error(`unable to convert ${this.mimeType} to ${mimeType}`);
   }
 
   /**
@@ -153,7 +179,7 @@ class Fragment {
   static isSupportedType(value) {
     try {
       const { type } = contentType.parse(value);
-      return supportedTypes.includes(type);
+      return isSupportedMimeType(type);
     } catch {
       // A missing or malformed Content-Type is not supported
       return false;

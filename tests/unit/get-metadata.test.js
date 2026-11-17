@@ -25,5 +25,8 @@ describe('GET /v1/fragments/:id/metadata', () => {
   });
 
   test('returns 404 for an unknown id', () =>
-    request(app).get('/v1/fragments/does-not-exist/metadata').auth(...credentials).expect(404));
+    request(app)
+      .get('/v1/fragments/does-not-exist/metadata')
+      .auth(...credentials)
+      .expect(404));
 });

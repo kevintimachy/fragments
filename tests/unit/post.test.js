@@ -32,6 +32,37 @@ describe('POST /v1/fragments', () => {
     expect(res.headers.location).toBe(`http://fragments.test/v1/fragments/${fragment.id}`);
   });
 
+  test('creates a JSON fragment', async () => {
+    const body = JSON.stringify({ hello: 'world' });
+    const res = await request(app)
+      .post('/v1/fragments')
+      .set('Content-Type', 'application/json')
+      .auth(...credentials)
+      .send(body)
+      .expect(201);
+
+    expect(res.body.fragment).toMatchObject({
+      type: 'application/json',
+      size: Buffer.byteLength(body),
+    });
+    expect(res.headers.location).toMatch(`/v1/fragments/${res.body.fragment.id}`);
+  });
+
+  test('creates a Markdown fragment', async () => {
+    const body = '# Hello\n\nSome *markdown*';
+    const res = await request(app)
+      .post('/v1/fragments')
+      .set('Content-Type', 'text/markdown')
+      .auth(...credentials)
+      .send(body)
+      .expect(201);
+
+    expect(res.body.fragment).toMatchObject({
+      type: 'text/markdown',
+      size: Buffer.byteLength(body),
+    });
+  });
+
   test('rejects unsupported content types', async () => {
     const res = await request(app)
       .post('/v1/fragments')
