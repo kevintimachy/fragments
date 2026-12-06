@@ -40,5 +40,7 @@ router.get('/fragments/:id', require('./get-by-id'));
 router.get('/fragments/:id/metadata', require('./get-metadata'));
 // POST /v1/fragments
 router.post('/fragments', rawBody(), require('./post'));
+// DELETE /v1/fragments/:id deletes a fragment
+router.delete('/fragments/:id', require('./delete'));
 
 module.exports = router;
