@@ -1,68 +1,479 @@
-# fragments
+# Fragments
 
-Back-end API for the Fragments microservice. It lets authenticated users create and retrieve small fragments of text, storing a SHA-256 hash of each user's email instead of the email itself.
+Fragments is a REST API, written in Node.js and Express, that lets authenticated users store, list, retrieve, convert and delete small pieces of content ("fragments"), such as text, Markdown, HTML and JSON.
 
-## Prerequisites
+- Users sign in with **Amazon Cognito** (Bearer JWT) in production, or with **HTTP Basic Auth** in development and testing.
+- Fragment metadata is stored in **Amazon DynamoDB** and fragment data in **Amazon S3**. When no AWS region is configured, the service falls back to an in-memory store.
+- For privacy, the service never stores a user's email address: each fragment's owner is identified by the SHA-256 hash of that email.
 
-- [Node.js](https://nodejs.org/) 22 or newer, and npm.
+## Contents
 
-Install the project dependencies once after cloning the repository:
+- [Tech stack](#tech-stack)
+- [Getting started](#getting-started)
+- [Configuration](#configuration)
+- [Scripts](#scripts)
+- [API reference](#api-reference)
+- [Data model](#data-model)
+- [Running with Docker](#running-with-docker)
+- [Testing](#testing)
+- [CI/CD](#cicd)
+- [Project structure](#project-structure)
+
+## Tech stack
+
+| Area           | Technology                                                    |
+| -------------- | ------------------------------------------------------------- |
+| Runtime        | Node.js, Express 5                                            |
+| Authentication | Passport, `aws-jwt-verify` (Cognito), `http-auth` (Basic)     |
+| Storage        | Amazon DynamoDB (metadata), Amazon S3 (data), in-memory store |
+| Security       | Helmet, CORS, gzip/deflate compression                        |
+| Logging        | Pino, `pino-http`, `pino-pretty`                              |
+| Testing        | Jest, Supertest (unit), Hurl (integration)                    |
+| Delivery       | Docker, GitHub Actions, Docker Hub, Amazon ECR                |
+
+## Getting started
+
+### Prerequisites
+
+- [Node.js](https://nodejs.org/) 22 or newer, and npm
+- [Docker](https://www.docker.com/) and Docker Compose, for containers and integration tests
+- [AWS CLI](https://aws.amazon.com/cli/), to create local S3 and DynamoDB resources
+
+### Install and run
 
 ```sh
 npm install
+npm run dev
 ```
+
+The server listens on `http://localhost:8080` by default. Check that it is running:
+
+```sh
+curl -i http://localhost:8080/
+```
+
+The server will not start until authentication is configured; see [Configuration](#configuration).
 
 ## Configuration
 
-The server reads its configuration from environment variables, loaded from a `.env` file in the project root. `.env` is ignored by Git and must never be committed.
+The server reads its configuration from environment variables, loaded from a `.env` file in the project root. Never commit `.env`: it is listed in `.gitignore`.
 
-| Variable                | Purpose                                                                                       |
-| ----------------------- | --------------------------------------------------------------------------------------------- |
-| `PORT`                  | HTTP port to listen on (default `8080`).                                                      |
-| `FRAGMENTS_LOG_LEVEL`   | Pino log level: `debug`, `info` (default), `warn`, `error`, or `silent`.                      |
-| `AWS_COGNITO_POOL_ID`   | Amazon Cognito User Pool ID. Use with `AWS_COGNITO_CLIENT_ID` for Bearer (JWT) authorization. |
-| `AWS_COGNITO_CLIENT_ID` | Amazon Cognito App Client ID.                                                                 |
-| `HTPASSWD_FILE`         | Path to an `.htpasswd` file for HTTP Basic Auth (development and tests only).                 |
-| `API_URL`               | Public base URL of the service, used to build the `Location` header for new fragments.        |
+### Server
 
-Configure either Cognito or Basic Auth, never both. For example, on EC2:
+| Variable              | Description                                                                            | Default        |
+| --------------------- | -------------------------------------------------------------------------------------- | -------------- |
+| `PORT`                | HTTP port to listen on.                                                                | `8080`         |
+| `FRAGMENTS_LOG_LEVEL` | Pino log level: `debug`, `info`, `warn`, `error` or `silent`. `debug` pretty-prints.   | `info`         |
+| `API_URL`             | Public base URL of the service, used to build the `Location` header for new fragments. | Request `Host` |
+| `NODE_ENV`            | Set to `production` to disable HTTP Basic Auth.                                        | (unset)        |
+
+### Authentication
+
+Configure **exactly one** of the following. The server refuses to start if both, or neither, are set.
+
+| Variable                | Description                                                                          |
+| ----------------------- | ------------------------------------------------------------------------------------ |
+| `AWS_COGNITO_POOL_ID`   | Amazon Cognito User Pool ID. Requires `AWS_COGNITO_CLIENT_ID`.                       |
+| `AWS_COGNITO_CLIENT_ID` | Amazon Cognito App Client ID. The API expects Cognito **ID tokens**.                 |
+| `HTPASSWD_FILE`         | Path to an `.htpasswd` file for HTTP Basic Auth. Ignored when `NODE_ENV=production`. |
+
+### Storage
+
+If `AWS_REGION` is set, the service uses S3 and DynamoDB; otherwise it uses an in-memory store, which is lost when the server stops.
+
+| Variable                    | Description                                                                   |
+| --------------------------- | ----------------------------------------------------------------------------- |
+| `AWS_REGION`                | AWS region, for example `us-east-1`. Turns on AWS storage.                    |
+| `AWS_S3_BUCKET_NAME`        | S3 bucket that holds fragment data.                                           |
+| `AWS_DYNAMODB_TABLE_NAME`   | DynamoDB table that holds fragment metadata.                                  |
+| `AWS_ACCESS_KEY_ID`         | Optional explicit credentials (local development, MiniStack, DynamoDB Local). |
+| `AWS_SECRET_ACCESS_KEY`     | Optional explicit credentials, used together with `AWS_ACCESS_KEY_ID`.        |
+| `AWS_S3_ENDPOINT_URL`       | Optional alternate S3 endpoint, for example MiniStack.                        |
+| `AWS_DYNAMODB_ENDPOINT_URL` | Optional alternate DynamoDB endpoint, for example DynamoDB Local.             |
+
+The DynamoDB table uses `ownerId` (string) as its partition key and `id` (string) as its sort key. S3 objects are stored at the key `<ownerId>/<id>`.
+
+### Example `.env` for a deployment
 
 ```env
 PORT=8080
 FRAGMENTS_LOG_LEVEL=info
-AWS_COGNITO_POOL_ID=us-east-2_xxxxxxxxx
+API_URL=https://fragments.example.com
+AWS_COGNITO_POOL_ID=us-east-1_xxxxxxxxx
 AWS_COGNITO_CLIENT_ID=xxxxxxxxxxxxxxxxxxxxxxxxxx
-API_URL=http://ec2-xx-xx-xx-xx.compute-1.amazonaws.com:8080
+AWS_REGION=us-east-1
+AWS_S3_BUCKET_NAME=my-fragments-bucket
+AWS_DYNAMODB_TABLE_NAME=fragments
 ```
-
-If `API_URL` is not set, the `Location` URL is built from the request's `Host` header.
 
 ## Scripts
 
-| Script             | Purpose                                                                        |
-| ------------------ | ------------------------------------------------------------------------------ |
-| `npm start`        | Starts the server.                                                             |
-| `npm run dev`      | Starts the server with `debug` logging and restarts it when `src/` changes.    |
-| `npm run debug`    | Same as `dev`, plus the Node.js inspector on port `9229`.                      |
-| `npm run lint`     | Runs ESLint on `src/` and `tests/`.                                            |
-| `npm run format`   | Formats `src/` and `tests/` with Prettier.                                     |
-| `npm test`         | Runs the Jest unit tests. Test configuration comes from `env.jest`.            |
-| `npm run coverage` | Runs the unit tests and prints a coverage report (HTML report in `coverage/`). |
+| Script                     | Description                                                                 |
+| -------------------------- | --------------------------------------------------------------------------- |
+| `npm start`                | Starts the server.                                                          |
+| `npm run dev`              | Starts the server with `debug` logging and restarts it when `src/` changes. |
+| `npm run debug`            | Same as `dev`, plus the Node.js inspector on port `9229`.                   |
+| `npm run lint`             | Runs ESLint on `src/` and `tests/`.                                         |
+| `npm run format`           | Formats `src/` and `tests/` with Prettier.                                  |
+| `npm test`                 | Runs the Jest unit tests, using the settings in `env.jest`.                 |
+| `npm run test:watch`       | Runs the unit tests in watch mode.                                          |
+| `npm run coverage`         | Runs the unit tests with a coverage report (HTML report in `coverage/`).    |
+| `npm run test:integration` | Runs the Hurl integration tests against a running server.                   |
 
-To debug in VS Code, open **Run and Debug**, select **Debug via npm run debug**, and press **F5**. Don't also run `npm run debug` in a terminal, or two servers will compete for the same port.
+To debug in VS Code, open **Run and Debug**, select **Debug via npm run debug**, and press **F5**. Don't also run `npm run debug` in a terminal, or the two servers will compete for the same port.
 
-## API
+## API reference
 
-All `/v1/*` routes require authorization (Cognito Bearer token or HTTP Basic Auth).
+### Overview
 
-| Route                   | Description                                                    |
-| ----------------------- | -------------------------------------------------------------- |
-| `GET /`                 | Unauthenticated, non-cacheable health check.                   |
-| `POST /v1/fragments`    | Creates a `text/plain` fragment from the raw request body.     |
-| `GET /v1/fragments`     | Lists the user's fragment IDs (`?expand=1` for full metadata). |
-| `GET /v1/fragments/:id` | Returns a fragment's data.                                     |
+| Method   | Route                        | Auth | Description                                        |
+| -------- | ---------------------------- | ---- | -------------------------------------------------- |
+| `GET`    | `/`                          | No   | Health check.                                      |
+| `POST`   | `/v1/fragments`              | Yes  | Creates a fragment from the request body.          |
+| `GET`    | `/v1/fragments`              | Yes  | Lists the user's fragments.                        |
+| `GET`    | `/v1/fragments/:id`          | Yes  | Returns a fragment's data, converted if requested. |
+| `GET`    | `/v1/fragments/:id/info`     | Yes  | Returns a fragment's metadata.                     |
+| `GET`    | `/v1/fragments/:id/metadata` | Yes  | Alias of `/v1/fragments/:id/info`.                 |
+| `DELETE` | `/v1/fragments/:id`          | Yes  | Deletes a fragment's data and metadata.            |
+
+Users can only see and change their own fragments. A request for another user's fragment returns `404`.
+
+### Authentication
+
+Every `/v1/*` route requires an `Authorization` header:
+
+```http
+Authorization: Bearer <cognito-id-token>      # Amazon Cognito
+Authorization: Basic <base64(email:password)> # HTTP Basic Auth (development only)
+```
+
+A missing or invalid credential returns `401 Unauthorized`.
+
+### Responses
+
+JSON responses share a common envelope.
+
+Success:
+
+```json
+{
+  "status": "ok"
+}
+```
+
+Error:
+
+```json
+{
+  "status": "error",
+  "error": {
+    "code": 404,
+    "message": "Fragment not found"
+  }
+}
+```
+
+### Supported content types
+
+| Type                        | Can be converted to |
+| --------------------------- | ------------------- |
+| `text/*` (any text subtype) | (itself only)       |
+| `text/markdown`             | `text/html`         |
+| `application/json`          | (itself only)       |
+
+A `charset` parameter is kept, for example `text/plain; charset=utf-8`. Request bodies may be up to **5 MB**.
+
+---
+
+### `GET /`
+
+Health check. It needs no authentication and sends `Cache-Control: no-cache`.
+
+**Response `200`**
+
+```json
+{
+  "status": "ok",
+  "description": "fragments service running",
+  "author": "Kevin Timachy",
+  "githubUrl": "https://github.com/kevintimachy/fragments",
+  "version": "0.10.1",
+  "timestamp": "2026-12-09T15:00:00.000Z"
+}
+```
+
+---
+
+### `POST /v1/fragments`
+
+Creates a fragment. The raw request body is the fragment's data, and the `Content-Type` header is its type.
+
+**Request**
 
 ```sh
-curl -i http://localhost:8080/
-curl -i -u user1@email.com:password1 -H "Content-Type: text/plain" -d "This is a fragment" http://localhost:8080/v1/fragments
+curl -i \
+  -u test-user1@fragments-testing.com:test-password1 \
+  -H "Content-Type: text/plain" \
+  -d "This is a fragment" \
+  http://localhost:8080/v1/fragments
 ```
+
+**Response `201`**
+
+The `Location` header holds the URL of the new fragment (built from `API_URL`).
+
+```http
+Location: http://localhost:8080/v1/fragments/30a84843-0cd4-4975-95ba-b96112aea189
+```
+
+```json
+{
+  "status": "ok",
+  "fragment": {
+    "id": "30a84843-0cd4-4975-95ba-b96112aea189",
+    "ownerId": "11d4c22e42c8f61feaba154683dea407b101cfd90987dda9e342843263ca420a",
+    "created": "2026-12-09T15:00:00.000Z",
+    "updated": "2026-12-09T15:00:00.000Z",
+    "type": "text/plain",
+    "size": 18
+  }
+}
+```
+
+**Errors**
+
+| Status | Reason                                            |
+| ------ | ------------------------------------------------- |
+| `401`  | Missing or invalid credentials.                   |
+| `413`  | Body larger than 5 MB.                            |
+| `415`  | Missing, malformed or unsupported `Content-Type`. |
+
+---
+
+### `GET /v1/fragments`
+
+Lists the authenticated user's fragments.
+
+| Query parameter | Description                                       |
+| --------------- | ------------------------------------------------- |
+| `expand=1`      | Return full metadata objects instead of IDs only. |
+
+**Request**
+
+```sh
+curl -u test-user1@fragments-testing.com:test-password1 http://localhost:8080/v1/fragments
+```
+
+**Response `200`**
+
+```json
+{
+  "status": "ok",
+  "fragments": ["30a84843-0cd4-4975-95ba-b96112aea189", "dad25b07-8cd6-498b-9aaf-46d358ea97fe"]
+}
+```
+
+With `?expand=1`, each element of `fragments` is a full metadata object, as in the `POST` response.
+
+A user with no fragments gets an empty array.
+
+---
+
+### `GET /v1/fragments/:id`
+
+Returns a fragment's raw data. The format follows the request's `Accept` header:
+
+- If the client accepts the fragment's own type, or sends no `Accept` header, the data is returned unchanged with its original `Content-Type`, charset included.
+- If the client accepts only a supported conversion, the data is converted. For example, a `text/markdown` fragment requested with `Accept: text/html` is rendered to HTML.
+
+The response carries `Vary: Accept`.
+
+**Request**
+
+```sh
+curl -H "Accept: text/html" \
+  -u test-user1@fragments-testing.com:test-password1 \
+  http://localhost:8080/v1/fragments/30a84843-0cd4-4975-95ba-b96112aea189
+```
+
+**Response `200`**: the fragment's data, with a matching `Content-Type`.
+
+**Errors**
+
+| Status | Reason                                                    |
+| ------ | --------------------------------------------------------- |
+| `401`  | Missing or invalid credentials.                           |
+| `404`  | No fragment with this ID belongs to the user.             |
+| `406`  | The fragment cannot be converted to any type in `Accept`. |
+
+---
+
+### `GET /v1/fragments/:id/info`
+
+Returns a fragment's metadata without its data. `/v1/fragments/:id/metadata` is an alias.
+
+**Response `200`**
+
+```json
+{
+  "status": "ok",
+  "fragment": {
+    "id": "30a84843-0cd4-4975-95ba-b96112aea189",
+    "ownerId": "11d4c22e42c8f61feaba154683dea407b101cfd90987dda9e342843263ca420a",
+    "created": "2026-12-09T15:00:00.000Z",
+    "updated": "2026-12-09T15:00:00.000Z",
+    "type": "text/plain",
+    "size": 18
+  }
+}
+```
+
+**Errors:** `401` (unauthorized), `404` (fragment not found).
+
+---
+
+### `DELETE /v1/fragments/:id`
+
+Deletes a fragment's data and its metadata.
+
+**Request**
+
+```sh
+curl -i -X DELETE \
+  -u test-user1@fragments-testing.com:test-password1 \
+  http://localhost:8080/v1/fragments/30a84843-0cd4-4975-95ba-b96112aea189
+```
+
+**Response `200`**
+
+```json
+{
+  "status": "ok"
+}
+```
+
+**Errors:** `401` (unauthorized), `404` (fragment not found).
+
+---
+
+### Other errors
+
+| Status | Reason                                                           |
+| ------ | ---------------------------------------------------------------- |
+| `404`  | Unknown route: `{"code": 404, "message": "Resource not found"}`. |
+| `500`  | Unexpected server or storage error.                              |
+
+## Data model
+
+| Field     | Type   | Description                                                   |
+| --------- | ------ | ------------------------------------------------------------- |
+| `id`      | string | UUID generated by the server.                                 |
+| `ownerId` | string | Hex-encoded SHA-256 hash of the owner's email.                |
+| `created` | string | ISO 8601 creation time.                                       |
+| `updated` | string | ISO 8601 time of the last change to the fragment.             |
+| `type`    | string | Content type the fragment was created with, charset included. |
+| `size`    | number | Data size in bytes.                                           |
+
+## Running with Docker
+
+### Build and run the image
+
+The `Dockerfile` uses a multi-stage build that installs production dependencies only, runs as the unprivileged `node` user, uses `dumb-init` as PID 1, and defines a `HEALTHCHECK` on `GET /`.
+
+```sh
+docker build -t fragments:latest .
+docker run --rm --env-file .env -p 8080:8080 fragments:latest
+```
+
+The image sets `NODE_ENV=production`, so it needs Cognito configuration: HTTP Basic Auth is disabled in production.
+
+### Local stack with Docker Compose
+
+`docker-compose.yml` starts the API with Basic Auth, together with local stand-ins for AWS:
+
+| Service          | Port   | Purpose                            |
+| ---------------- | ------ | ---------------------------------- |
+| `fragments`      | `8080` | The API.                           |
+| `ministack`      | `4566` | S3-compatible storage (MiniStack). |
+| `dynamodb-local` | `8000` | DynamoDB Local, in memory.         |
+
+```sh
+docker compose up -d --build
+./scripts/local-aws-setup.sh   # creates the `fragments` S3 bucket and DynamoDB table
+```
+
+Stop the stack with `docker compose down`.
+
+## Testing
+
+### Unit tests
+
+Unit tests use Jest and Supertest and live in `tests/unit/`. They use Basic Auth and the in-memory store, so no AWS resources are needed.
+
+```sh
+npm test
+npm run coverage
+```
+
+### Integration tests
+
+Integration tests are [Hurl](https://hurl.dev/) files in `tests/integration/`. They run against the Docker Compose stack:
+
+```sh
+docker compose up -d --build
+./scripts/local-aws-setup.sh
+npm run test:integration
+```
+
+The test users are defined in `tests/.htpasswd`. For example, `test-user1@fragments-testing.com` with password `test-password1`.
+
+## CI/CD
+
+GitHub Actions workflows live in `.github/workflows/`.
+
+| Workflow | Trigger                        | Jobs                                                                                                                                                 |
+| -------- | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ci`     | Push or pull request to `main` | ESLint, Hadolint (Dockerfile lint), unit tests, integration tests; then, if all pass, build and push the image to Docker Hub (`ktimachy/fragments`). |
+| `cd`     | Push of a tag matching `v*`    | Build the image and push it to Amazon ECR (`fragments`), tagged with the version and `latest`.                                                       |
+
+To release a version:
+
+```sh
+npm version 0.11.0   # updates package.json and creates the tag v0.11.0
+git push --follow-tags
+```
+
+## Project structure
+
+```text
+fragments/
+├── src/
+│   ├── index.js              # Entry point: loads .env, crash logging, starts server
+│   ├── server.js             # HTTP server with graceful shutdown
+│   ├── app.js                # Express app: middleware, routes, error handling
+│   ├── logger.js             # Pino logger
+│   ├── response.js           # Success/error response helpers
+│   ├── hash.js               # SHA-256 email hashing
+│   ├── auth/                 # Cognito and Basic Auth strategies
+│   ├── routes/
+│   │   ├── index.js          # Health check, mounts /v1
+│   │   └── api/              # /v1/fragments route handlers
+│   └── model/
+│       ├── fragment.js       # Fragment class: validation, storage, conversion
+│       └── data/
+│           ├── aws/          # S3 + DynamoDB back end
+│           └── memory/       # In-memory back end
+├── tests/
+│   ├── unit/                 # Jest unit tests
+│   ├── integration/          # Hurl integration tests
+│   └── .htpasswd             # Test users for Basic Auth
+├── scripts/
+│   └── local-aws-setup.sh    # Creates local S3 bucket and DynamoDB table
+├── Dockerfile
+├── docker-compose.yml
+└── env.jest                  # Environment for unit tests
+```
+
+## License
+
+UNLICENSED. All rights reserved.
