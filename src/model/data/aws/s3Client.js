@@ -14,15 +14,15 @@ const logger = require('../../../logger');
  * @returns Object | undefined
  */
 const getCredentials = () => {
-    if (process.env.AWS_ACCESS_KEY_ID && process.env.AWS_SECRET_ACCESS_KEY) {
-        // See https://docs.aws.amazon.com/AWSJavaScriptSDK/v3/latest/clients/client-s3/modules/credentials.html
-        const credentials = {
-            accessKeyId: process.env.AWS_ACCESS_KEY_ID,
-            secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY,
-        };
-        logger.debug('Using extra S3 Credentials AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY');
-        return credentials;
-    }
+  if (process.env.AWS_ACCESS_KEY_ID && process.env.AWS_SECRET_ACCESS_KEY) {
+    // See https://docs.aws.amazon.com/AWSJavaScriptSDK/v3/latest/clients/client-s3/modules/credentials.html
+    const credentials = {
+      accessKeyId: process.env.AWS_ACCESS_KEY_ID,
+      secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY,
+    };
+    logger.debug('Using extra S3 Credentials AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY');
+    return credentials;
+  }
 };
 
 /**
@@ -30,10 +30,10 @@ const getCredentials = () => {
  * @returns string | undefined
  */
 const getS3Endpoint = () => {
-    if (process.env.AWS_S3_ENDPOINT_URL) {
-        logger.debug({ endpoint: process.env.AWS_S3_ENDPOINT_URL }, 'Using alternate S3 endpoint');
-        return process.env.AWS_S3_ENDPOINT_URL;
-    }
+  if (process.env.AWS_S3_ENDPOINT_URL) {
+    logger.debug({ endpoint: process.env.AWS_S3_ENDPOINT_URL }, 'Using alternate S3 endpoint');
+    return process.env.AWS_S3_ENDPOINT_URL;
+  }
 };
 
 /**
@@ -44,11 +44,11 @@ const getS3Endpoint = () => {
  * `undefined` when we don't (i.e. we'll ignore them).
  */
 module.exports = new S3Client({
-    // The region is always required
-    region: process.env.AWS_REGION,
-    credentials: getCredentials(),
-    // The endpoint URL is optional
-    endpoint: getS3Endpoint(),
-    // We always want to use path style key names
-    forcePathStyle: true,
+  // The region is always required
+  region: process.env.AWS_REGION,
+  credentials: getCredentials(),
+  // The endpoint URL is optional
+  endpoint: getS3Endpoint(),
+  // We always want to use path style key names
+  forcePathStyle: true,
 });
