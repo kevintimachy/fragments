@@ -40,8 +40,7 @@ COPY --chown=node:node package.json ./
 COPY --chown=node:node ./src ./src
 COPY --chown=node:node ./tests/.htpasswd ./tests/.htpasswd
 
-# Don't run as root (uid/gid 1000 is the `node` user in the official image)
-USER --chown=node:node
+
 
 EXPOSE 8080
 
