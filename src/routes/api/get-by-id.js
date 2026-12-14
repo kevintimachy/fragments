@@ -27,20 +27,24 @@ module.exports = async (req, res, next) => {
       { ownerId: req.user, id: fragment.id, accept: req.headers.accept, formats: fragment.formats },
       'Unable to satisfy Accept header'
     );
-    return res.status(406).json(createErrorResponse(406, 'Not Acceptable'));
+    return res
+      .status(406)
+      .json(createErrorResponse(406, `fragment cannot be returned as ${req.headers.accept}`));
   }
 
   try {
-    const data = fragment.convert(await fragment.getData(), type);
+    const data = await fragment.convert(await fragment.getData(), type);
     logger.info(
       { ownerId: req.user, id: fragment.id, size: fragment.size, type },
       'Retrieved fragment'
     );
-    // Keep the original Content-Type (and charset) when no conversion was needed
-    return res
-      .status(200)
-      .type(type === fragment.mimeType ? fragment.type : type)
-      .send(data);
+    // Keep the original Content-Type (and charset) when no conversion was needed.
+    // Converted text is always UTF-8 (express only adds a charset for some types, e.g. not YAML)
+    let responseType = fragment.type;
+    if (type !== fragment.mimeType) {
+      responseType = type.startsWith('image/') ? type : `${type}; charset=utf-8`;
+    }
+    return res.status(200).type(responseType).send(data);
   } catch (err) {
     logger.error({ err, ownerId: req.user, id: fragment.id }, 'Unable to retrieve fragment data');
     return next(err);

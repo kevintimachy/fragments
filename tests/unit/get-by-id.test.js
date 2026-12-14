@@ -2,6 +2,7 @@ const request = require('supertest');
 const app = require('../../src/app');
 const { Fragment } = require('../../src/model/fragment');
 const hash = require('../../src/hash');
+const sharp = require('sharp');
 
 const credentials = ['test-user1@fragments-testing.com', 'test-password1'];
 
@@ -111,8 +112,86 @@ describe('GET /v1/fragments/:id', () => {
         .expect(406);
       expect(res.body).toEqual({
         status: 'error',
-        error: { code: 406, message: 'Not Acceptable' },
+        error: { code: 406, message: 'fragment cannot be returned as application/json' },
       });
+    });
+  });
+
+  describe('conversions', () => {
+    const create = async (type, data) => {
+      const fragment = new Fragment({ ownerId: hash(credentials[0]), type });
+      await fragment.setData(Buffer.from(data));
+      return fragment;
+    };
+    const get = (fragment, accept) =>
+      request(app)
+        .get(`/v1/fragments/${fragment.id}`)
+        .set('Accept', accept)
+        .auth(...credentials);
+
+    test('returns the original type for Accept: */*', async () => {
+      const fragment = await create('text/markdown', '# Hi');
+      const res = await get(fragment, '*/*').expect(200);
+      expect(res.headers['content-type']).toMatch(/text\/markdown/);
+      expect(res.text).toBe('# Hi');
+    });
+
+    test('converts HTML to plain text', async () => {
+      const fragment = await create('text/html', '<p>hi</p>');
+      const res = await get(fragment, 'text/plain').expect(200);
+      expect(res.headers['content-type']).toMatch(/text\/plain/);
+      expect(res.text).toBe('<p>hi</p>');
+    });
+
+    test('converts CSV to JSON', async () => {
+      const fragment = await create('text/csv', 'a,b\n1,2\n');
+      const res = await get(fragment, 'application/json').expect(200);
+      expect(res.body).toEqual([{ a: '1', b: '2' }]);
+    });
+
+    test('converts JSON to YAML', async () => {
+      const fragment = await create('application/json', '{"a":1}');
+      const res = await get(fragment, 'application/yaml').expect(200);
+      expect(res.headers['content-type']).toMatch(/application\/yaml/);
+      expect(res.text).toBe('a: 1\n');
+    });
+
+    test('uses q values to pick the best available type', async () => {
+      const fragment = await create('application/json', '{"a":1}');
+      const res = await get(
+        fragment,
+        'text/html;q=1, application/yaml;q=0.5, text/plain;q=0.9'
+      ).expect(200);
+      expect(res.headers['content-type']).toMatch(/text\/plain/);
+    });
+
+    test('converts a PNG image to JPEG', async () => {
+      const png = await sharp({
+        create: { width: 2, height: 2, channels: 3, background: { r: 0, g: 0, b: 255 } },
+      })
+        .png()
+        .toBuffer();
+      const fragment = new Fragment({ ownerId: hash(credentials[0]), type: 'image/png' });
+      await fragment.setData(png);
+
+      const res = await get(fragment, 'image/jpeg')
+        .buffer(true)
+        .parse((r, cb) => {
+          const chunks = [];
+          r.on('data', (c) => chunks.push(c));
+          r.on('end', () => cb(null, Buffer.concat(chunks)));
+        })
+        .expect(200)
+        .expect('Content-Type', 'image/jpeg');
+      expect((await sharp(res.body).metadata()).format).toBe('jpeg');
+    });
+
+    test('returns 406 when a text fragment is requested as an image', async () => {
+      const fragment = await create('text/plain', 'hi');
+      const res = await get(fragment, 'image/png')
+        .expect(406)
+        .expect('Vary', /Accept/);
+      expect(res.body.error.message).toBe('fragment cannot be returned as image/png');
     });
   });
 

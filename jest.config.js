@@ -16,10 +16,10 @@ console.log(
 module.exports = {
   verbose: true,
   testTimeout: 5000,
-  // Fail if we don't meet 80% line coverage with our tests
+  // Fail if we don't meet 85% line coverage with our tests
   coverageThreshold: {
     global: {
-      lines: 80,
+      lines: 85,
     },
   },
   coverageReporters: [['text', { maxCols: 0 }], 'text-summary', 'lcov'],

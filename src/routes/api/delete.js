@@ -1,5 +1,5 @@
 const { Fragment } = require('../../model/fragment');
-const { createSuccessResponse, createErrorResponse } = require('../../response');
+const { createErrorResponse } = require('../../response');
 const logger = require('../../logger');
 
 /**
@@ -20,7 +20,8 @@ module.exports = async (req, res, next) => {
   try {
     await Fragment.delete(ownerId, id);
     logger.info({ ownerId, id }, 'Deleted fragment');
-    return res.status(200).json(createSuccessResponse());
+    // 204 No Content: the spec says a successful DELETE has no body
+    return res.status(204).end();
   } catch (err) {
     logger.error({ err, ownerId, id }, 'Unable to delete fragment');
     return next(err);

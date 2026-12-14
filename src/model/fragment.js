@@ -16,15 +16,34 @@ const {
   deleteFragment,
 } = require('./data');
 
+// Use https://www.npmjs.com/package/sharp to convert between image formats
+const sharp = require('sharp');
+// Use https://www.npmjs.com/package/js-yaml to convert JSON to YAML
+const yaml = require('js-yaml');
+// Use https://www.npmjs.com/package/csv-parse to convert CSV to JSON
+const { parse: parseCsv } = require('csv-parse/sync');
+
 const md = markdownIt();
 
-// Any text/* type is supported, plus JSON
-const isSupportedMimeType = (type) => type.startsWith('text/') || type === 'application/json';
+const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/avif'];
 
-// Extra formats (beyond its own type) that a fragment type can be converted into
-const conversions = {
-  'text/markdown': ['text/html'],
+// Every image type can be returned as any image type, with its own type first
+const imageFormats = (type) => [type, ...IMAGE_TYPES.filter((t) => t !== type)];
+
+// The supported fragment types, and the formats each one can be returned as
+// (see spec 4.5.2). The original type comes first, so content negotiation
+// prefers it whenever the client accepts it (e.g., Accept: */*).
+const FORMATS = {
+  'text/plain': ['text/plain'],
+  'text/markdown': ['text/markdown', 'text/html', 'text/plain'],
+  'text/html': ['text/html', 'text/plain'],
+  'text/csv': ['text/csv', 'text/plain', 'application/json'],
+  'application/json': ['application/json', 'application/yaml', 'text/plain'],
+  'application/yaml': ['application/yaml', 'text/plain'],
+  ...Object.fromEntries(IMAGE_TYPES.map((type) => [type, imageFormats(type)])),
 };
+
+const isSupportedMimeType = (type) => Object.hasOwn(FORMATS, type);
 
 class Fragment {
   constructor({ id, ownerId, created, updated, type, size = 0 }) {
@@ -152,22 +171,54 @@ class Fragment {
    * @returns {Array<string>} list of supported mime types
    */
   get formats() {
-    return [this.mimeType, ...(conversions[this.mimeType] || [])];
+    return FORMATS[this.mimeType];
   }
 
   /**
-   * Converts this fragment's data into another one of its supported formats
+   * Returns true if this fragment is an image/* mime type
+   * @returns {boolean} true if fragment's type is image/*
+   */
+  get isImage() {
+    return this.mimeType.startsWith('image/');
+  }
+
+  /**
+   * Converts this fragment's data into another one of its supported formats.
+   * Only the original data is stored: conversions happen on every request.
    * @param {Buffer} data the fragment's data
    * @param {string} mimeType the format to convert to (e.g., 'text/html')
-   * @returns {Buffer} the converted data
+   * @returns {Promise<Buffer>} the converted data
    */
-  convert(data, mimeType) {
+  async convert(data, mimeType) {
     if (mimeType === this.mimeType) {
       return data;
     }
-    if (this.mimeType === 'text/markdown' && mimeType === 'text/html') {
-      return Buffer.from(md.render(data.toString()));
+    if (!this.formats.includes(mimeType)) {
+      throw new Error(`unable to convert ${this.mimeType} to ${mimeType}`);
     }
+
+    // image/* -> image/*: sharp's format names match the subtypes (png, jpeg, ...)
+    if (this.isImage) {
+      return sharp(data).toFormat(mimeType.split('/')[1]).toBuffer();
+    }
+
+    // Every text format can be returned as-is as plain text
+    if (mimeType === 'text/plain') {
+      return data;
+    }
+
+    const text = data.toString();
+    switch (`${this.mimeType} -> ${mimeType}`) {
+      case 'text/markdown -> text/html':
+        return Buffer.from(md.render(text));
+      case 'text/csv -> application/json':
+        return Buffer.from(
+          JSON.stringify(parseCsv(text, { columns: true, skip_empty_lines: true }))
+        );
+      case 'application/json -> application/yaml':
+        return Buffer.from(yaml.dump(JSON.parse(text)));
+    }
+    // Unreachable as long as every entry in FORMATS has a conversion above
     throw new Error(`unable to convert ${this.mimeType} to ${mimeType}`);
   }
 

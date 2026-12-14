@@ -41,6 +41,8 @@ router.get('/fragments/:id/info', require('./get-metadata'));
 router.get('/fragments/:id/metadata', require('./get-metadata'));
 // POST /v1/fragments
 router.post('/fragments', rawBody(), require('./post'));
+// PUT /v1/fragments/:id replaces a fragment's data (same type only)
+router.put('/fragments/:id', rawBody(), require('./put'));
 // DELETE /v1/fragments/:id deletes a fragment
 router.delete('/fragments/:id', require('./delete'));
 
