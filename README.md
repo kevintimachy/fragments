@@ -1,9 +1,10 @@
 # Fragments
 
-Fragments is a REST API, written in Node.js and Express, that lets authenticated users store, list, retrieve, convert and delete small pieces of content ("fragments"), such as text, Markdown, HTML and JSON.
+Fragments is a REST API, written in Node.js and Express, that lets authenticated users create, list, retrieve, update, convert and delete small pieces of content ("fragments"): plain text, Markdown, HTML, CSV, JSON, YAML and images (PNG, JPEG, WebP, GIF, AVIF).
 
 - Users sign in with **Amazon Cognito** (Bearer JWT) in production, or with **HTTP Basic Auth** in development and testing.
 - Fragment metadata is stored in **Amazon DynamoDB** and fragment data in **Amazon S3**. When no AWS region is configured, the service falls back to an in-memory store.
+- It runs on **Amazon ECS (Fargate)** behind an Application Load Balancer, and is deployed automatically from git tags by GitHub Actions.
 - For privacy, the service never stores a user's email address: each fragment's owner is identified by the SHA-256 hash of that email.
 
 ## Contents
@@ -27,9 +28,10 @@ Fragments is a REST API, written in Node.js and Express, that lets authenticated
 | Authentication | Passport, `aws-jwt-verify` (Cognito), `http-auth` (Basic)     |
 | Storage        | Amazon DynamoDB (metadata), Amazon S3 (data), in-memory store |
 | Security       | Helmet, CORS, gzip/deflate compression                        |
-| Logging        | Pino, `pino-http`, `pino-pretty`                              |
+| Conversion     | `sharp` (images), `markdown-it`, `csv-parse`, `js-yaml`       |
+| Logging        | Pino, `pino-http`, `pino-pretty`, Amazon CloudWatch Logs      |
 | Testing        | Jest, Supertest (unit), Hurl (integration)                    |
-| Delivery       | Docker, GitHub Actions, Docker Hub, Amazon ECR                |
+| Delivery       | Docker, GitHub Actions, Docker Hub, Amazon ECR, Amazon ECS    |
 
 ## Getting started
 
@@ -134,6 +136,7 @@ To debug in VS Code, open **Run and Debug**, select **Debug via npm run debug**,
 | `GET`    | `/v1/fragments/:id`          | Yes  | Returns a fragment's data, converted if requested. |
 | `GET`    | `/v1/fragments/:id/info`     | Yes  | Returns a fragment's metadata.                     |
 | `GET`    | `/v1/fragments/:id/metadata` | Yes  | Alias of `/v1/fragments/:id/info`.                 |
+| `PUT`    | `/v1/fragments/:id`          | Yes  | Replaces a fragment's data (same type only).       |
 | `DELETE` | `/v1/fragments/:id`          | Yes  | Deletes a fragment's data and metadata.            |
 
 Users can only see and change their own fragments. A request for another user's fragment returns `404`.
@@ -175,13 +178,19 @@ Error:
 
 ### Supported content types
 
-| Type                        | Can be converted to |
-| --------------------------- | ------------------- |
-| `text/*` (any text subtype) | (itself only)       |
-| `text/markdown`             | `text/html`         |
-| `application/json`          | (itself only)       |
+| Type                                                               | Can be returned as                       |
+| ------------------------------------------------------------------ | ---------------------------------------- |
+| `text/plain`                                                       | `.txt`                                   |
+| `text/markdown`                                                    | `.md`, `.html`, `.txt`                   |
+| `text/html`                                                        | `.html`, `.txt`                          |
+| `text/csv`                                                         | `.csv`, `.txt`, `.json`                  |
+| `application/json`                                                 | `.json`, `.yaml`, `.txt`                 |
+| `application/yaml`                                                 | `.yaml`, `.txt`                          |
+| `image/png`, `image/jpeg`, `image/webp`, `image/gif`, `image/avif` | `.png`, `.jpg`, `.webp`, `.gif`, `.avif` |
 
-A `charset` parameter is kept, for example `text/plain; charset=utf-8`. Request bodies may be up to **5 MB**.
+Conversions use `markdown-it` (Markdown → HTML), `csv-parse` (CSV → JSON), `js-yaml` (JSON → YAML) and `sharp` (all image conversions). Converting any text type to `text/plain` returns the data unchanged.
+
+Any other type, including other `text/*` subtypes, is rejected with `415`. A `charset` parameter is kept, for example `text/plain; charset=utf-8`. Request bodies may be up to **5 MB**.
 
 ---
 
@@ -197,10 +206,13 @@ Health check. It needs no authentication and sends `Cache-Control: no-cache`.
   "description": "fragments service running",
   "author": "Kevin Timachy",
   "githubUrl": "https://github.com/kevintimachy/fragments",
-  "version": "0.10.1",
-  "timestamp": "2026-12-09T15:00:00.000Z"
+  "version": "0.11.0",
+  "timestamp": "2026-12-09T15:00:00.000Z",
+  "hostname": "ip-172-31-6-188.us-east-2.compute.internal"
 }
 ```
+
+`hostname` is the machine that answered, so repeated requests through the load balancer show which ECS task handled each one.
 
 ---
 
@@ -284,7 +296,7 @@ A user with no fragments gets an empty array.
 Returns a fragment's raw data. The format follows the request's `Accept` header:
 
 - If the client accepts the fragment's own type, or sends no `Accept` header, the data is returned unchanged with its original `Content-Type`, charset included.
-- If the client accepts only a supported conversion, the data is converted. For example, a `text/markdown` fragment requested with `Accept: text/html` is rendered to HTML.
+- If the client accepts only a supported conversion, the data is converted. For example, a `text/markdown` fragment requested with `Accept: text/html` is rendered to HTML, and a `image/png` fragment requested with `Accept: image/jpeg` is returned as a JPEG. `q` values in `Accept` are respected.
 
 The response carries `Vary: Accept`.
 
@@ -305,6 +317,8 @@ curl -H "Accept: text/html" \
 | `401`  | Missing or invalid credentials.                           |
 | `404`  | No fragment with this ID belongs to the user.             |
 | `406`  | The fragment cannot be converted to any type in `Accept`. |
+
+A `406` response reads `fragment cannot be returned as <Accept value>`.
 
 ---
 
@@ -332,6 +346,47 @@ Returns a fragment's metadata without its data. `/v1/fragments/:id/metadata` is 
 
 ---
 
+### `PUT /v1/fragments/:id`
+
+Replaces a fragment's data. The `Content-Type` must match the fragment's existing type: a fragment's type cannot be changed after it is created.
+
+**Request**
+
+```sh
+curl -i -X PUT \
+  -u test-user1@fragments-testing.com:test-password1 \
+  -H "Content-Type: text/plain" \
+  -d "Updated fragment" \
+  http://localhost:8080/v1/fragments/30a84843-0cd4-4975-95ba-b96112aea189
+```
+
+**Response `200`**: the updated metadata, with a new `updated` time and `size`.
+
+```json
+{
+  "status": "ok",
+  "fragment": {
+    "id": "30a84843-0cd4-4975-95ba-b96112aea189",
+    "ownerId": "11d4c22e42c8f61feaba154683dea407b101cfd90987dda9e342843263ca420a",
+    "created": "2026-12-09T15:00:00.000Z",
+    "updated": "2026-12-09T15:05:00.000Z",
+    "type": "text/plain",
+    "size": 16
+  }
+}
+```
+
+**Errors**
+
+| Status | Reason                                            |
+| ------ | ------------------------------------------------- |
+| `400`  | `Content-Type` differs from the fragment's type.  |
+| `401`  | Missing or invalid credentials.                   |
+| `404`  | No fragment with this ID belongs to the user.     |
+| `415`  | Missing, malformed or unsupported `Content-Type`. |
+
+---
+
 ### `DELETE /v1/fragments/:id`
 
 Deletes a fragment's data and its metadata.
@@ -344,13 +399,7 @@ curl -i -X DELETE \
   http://localhost:8080/v1/fragments/30a84843-0cd4-4975-95ba-b96112aea189
 ```
 
-**Response `200`**
-
-```json
-{
-  "status": "ok"
-}
-```
+**Response `204`**: no body.
 
 **Errors:** `401` (unauthorized), `404` (fragment not found).
 
@@ -378,7 +427,7 @@ curl -i -X DELETE \
 
 ### Build and run the image
 
-The `Dockerfile` uses a multi-stage build that installs production dependencies only, runs as the unprivileged `node` user, uses `dumb-init` as PID 1, and defines a `HEALTHCHECK` on `GET /`.
+The `Dockerfile` uses a multi-stage build that installs production dependencies only, runs as root (needed to listen on port 80 on ECS), uses `dumb-init` as PID 1, and defines a `HEALTHCHECK` on `GET /`.
 
 ```sh
 docker build -t fragments:latest .
@@ -408,7 +457,7 @@ Stop the stack with `docker compose down`.
 
 ### Unit tests
 
-Unit tests use Jest and Supertest and live in `tests/unit/`. They use Basic Auth and the in-memory store, so no AWS resources are needed.
+Unit tests use Jest and Supertest and live in `tests/unit/`. They use Basic Auth and the in-memory store, so no AWS resources are needed. `npm run coverage` fails if line coverage drops below 85%.
 
 ```sh
 npm test
@@ -425,6 +474,8 @@ docker compose up -d --build
 npm run test:integration
 ```
 
+The Hurl files cover every route, with success and error cases, including PUT, DELETE, text conversions and image conversions (sample images are in `tests/integration/files/`). The same tests run in the CI workflow.
+
 The test users are defined in `tests/.htpasswd`. For example, `test-user1@fragments-testing.com` with password `test-password1`.
 
 ## CI/CD
@@ -434,14 +485,26 @@ GitHub Actions workflows live in `.github/workflows/`.
 | Workflow | Trigger                        | Jobs                                                                                                                                                 |
 | -------- | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `ci`     | Push or pull request to `main` | ESLint, Hadolint (Dockerfile lint), unit tests, integration tests; then, if all pass, build and push the image to Docker Hub (`ktimachy/fragments`). |
-| `cd`     | Push of a tag matching `v*`    | Build the image and push it to Amazon ECR (`fragments`), tagged with the version and `latest`.                                                       |
+| `cd`     | Push of a tag matching `v*`    | Build the image and push it to Amazon ECR, render `fragments-definition.json` with the new image, and deploy it to the ECS service.                  |
 
 To release a version:
 
 ```sh
-npm version 0.11.0   # updates package.json and creates the tag v0.11.0
+npm version minor    # bumps package.json and creates a tag, for example v0.12.0
 git push --follow-tags
 ```
+
+### Deployment on Amazon ECS
+
+| Resource        | Name                                                               |
+| --------------- | ------------------------------------------------------------------ |
+| Cluster         | `fragments-cluster` (Fargate)                                      |
+| Service         | `fragments-service`                                                |
+| Task definition | `fragments-task` (container `fragments-container`, port 80)        |
+| Load balancer   | `fragments-lb`, target group `fragments-tg` (health check `GET /`) |
+| Logs            | CloudWatch log group `/ecs/fragments-task`                         |
+
+The task definition is kept in `fragments-definition.json`. Its environment holds only non-secret settings (region, Cognito IDs, bucket and table names); the task gets AWS access through its IAM role. The CD workflow needs these GitHub repository secrets: `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. The AWS region is set in the workflow.
 
 ## Project structure
 
@@ -469,8 +532,10 @@ fragments/
 │   └── .htpasswd             # Test users for Basic Auth
 ├── scripts/
 │   └── local-aws-setup.sh    # Creates local S3 bucket and DynamoDB table
+├── .github/workflows/        # ci.yml and cd.yml
 ├── Dockerfile
 ├── docker-compose.yml
+├── fragments-definition.json # ECS task definition used by the CD workflow
 └── env.jest                  # Environment for unit tests
 ```
 
